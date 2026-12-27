@@ -3,7 +3,6 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { SettingsForm } from "@/components/dashboard/settings-client";
-import { decryptCredentials } from "@/lib/crypto";
 
 export const metadata = {
   title: "Settings",
@@ -68,7 +67,10 @@ export default async function SettingsPage() {
 
     if (prefRecord) {
       try {
-        savedPreferences = decryptCredentials<Record<string, any>>(prefRecord.credentials);
+        savedPreferences =
+          typeof prefRecord.credentials === "string"
+            ? JSON.parse(prefRecord.credentials)
+            : (prefRecord.credentials as Record<string, any>);
       } catch {
         savedPreferences = {};
       }

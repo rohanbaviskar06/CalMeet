@@ -1,17 +1,13 @@
 "use client";
 
 import React, { createContext, useContext, useState, useTransition } from "react";
-import { X, Check, Sparkles, Loader2, ArrowRight } from "lucide-react";
+import { X, Check, ShieldAlert, Sparkles, Loader2, Users, Building2, ShieldCheck, ArrowRight } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { setUserPlan, PlanType } from "@/app/actions/plan";
-import { PLAN_LIMITS } from "@/lib/plans";
-import { startPlanUpgradeCheckout } from "@/lib/razorpay-checkout";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useSession } from "next-auth/react";
 
 interface PricingModalContextType {
   isOpen: boolean;
@@ -29,15 +25,13 @@ export function usePricingModal() {
   return context;
 }
 
-export function PricingModalProvider({
+export function PricingModalProvider({ 
   children,
-  currentPlan = "FREE",
-}: {
+  currentPlan = "FREE"
+}: { 
   children: React.ReactNode;
   currentPlan?: string;
 }) {
-  const { data: session } = useSession();
-  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -45,84 +39,88 @@ export function PricingModalProvider({
   const closePricingModal = () => setIsOpen(false);
 
   const handleSelectPlan = async (targetPlan: PlanType) => {
-    if (targetPlan === "ENTERPRISE") {
-      setIsOpen(false);
-      router.push("/support?topic=enterprise-sales");
-      return;
-    }
-
     startTransition(async () => {
-      if (targetPlan === "FREE") {
-        try {
-          const res = await setUserPlan("FREE");
-          if (res.success) {
-            toast.success("Switched to Free plan.");
-            setIsOpen(false);
-            window.location.reload();
-          }
-        } catch (err: any) {
-          toast.error(err.message || "Failed to downgrade plan.");
-        }
-        return;
-      }
-
-      await startPlanUpgradeCheckout({
-        plan: targetPlan,
-        billingCycle: "MONTHLY",
-        userEmail: session?.user?.email,
-        userName: session?.user?.name,
-        onInfo: (msg) => toast.info(msg),
-        onSuccess: () => {
-          toast.success(`Subscribed to ${PLAN_LIMITS[targetPlan].name} plan!`);
+      try {
+        const res = await setUserPlan(targetPlan);
+        if (res.success) {
+          toast.success(`Active plan updated to ${targetPlan}!`);
           setIsOpen(false);
           window.location.reload();
-        },
-        onError: (msg) => toast.error(msg),
-      });
+        }
+      } catch (err: any) {
+        toast.error(err.message || "Paid plan upgrades require verified subscription billing. Please complete payment checkout.");
+      }
     });
   };
 
   const modalPlans = [
     {
       id: "FREE" as PlanType,
-      name: PLAN_LIMITS.FREE.name,
+      name: "Individuals",
       price: "$0",
       suffix: "/ forever",
-      desc: PLAN_LIMITS.FREE.tagline,
-      features: PLAN_LIMITS.FREE.features,
+      desc: "For solo professionals & freelancers.",
+      features: [
+        "Unlimited bookings & event types",
+        "Google & Outlook Calendar sync",
+        "Google Meet, Zoom & Cal Video",
+        "Standard CalMeet watermark"
+      ],
       buttonLabel: "Select Free",
-      isPopular: false,
+      isPopular: false
     },
     {
       id: "PRO" as PlanType,
-      name: PLAN_LIMITS.PRO.name,
-      price: `$${PLAN_LIMITS.PRO.priceAnnualUSD}`,
-      suffix: `/ user / mo (₹${PLAN_LIMITS.PRO.priceMonthlyINR}/mo)`,
-      desc: PLAN_LIMITS.PRO.tagline,
-      features: PLAN_LIMITS.PRO.features,
-      buttonLabel: "Upgrade to Teams",
-      isPopular: true,
+      name: "Teams",
+      price: "$12",
+      suffix: "/ user / mo",
+      desc: "For collaborative teams & startups.",
+      features: [
+        "Collective & Round-robin routing",
+        "1 Team with unlimited invites",
+        "Remove CalMeet watermark",
+        "Automated Email workflows (SMS roadmap)",
+        "Dynamic routing forms",
+        "Advanced booking analytics",
+        "Webhooks & developer API keys"
+      ],
+      buttonLabel: "Switch to Teams",
+      isPopular: true
     },
     {
       id: "ORGANIZATION" as PlanType,
-      name: PLAN_LIMITS.ORGANIZATION.name,
-      price: `$${PLAN_LIMITS.ORGANIZATION.priceAnnualUSD}`,
-      suffix: `/ user / mo (₹${PLAN_LIMITS.ORGANIZATION.priceMonthlyINR}/mo)`,
-      desc: PLAN_LIMITS.ORGANIZATION.tagline,
-      features: PLAN_LIMITS.ORGANIZATION.features,
-      buttonLabel: "Upgrade to Organizations",
-      isPopular: false,
+      name: "Organizations",
+      price: "$28",
+      suffix: "/ user / mo",
+      desc: "For scaling multi-team companies.",
+      features: [
+        "Everything in Teams, plus:",
+        "Unlimited sub-teams & departments",
+        "Company subdomain (company.calmeet.app)",
+        "SAML SSO & SCIM directory sync",
+        "Role-Based Access Control (RBAC)",
+        "CRM routing & weighted distribution",
+        "24/7 Priority SLA support"
+      ],
+      buttonLabel: "Switch to Org",
+      isPopular: false
     },
     {
       id: "ENTERPRISE" as PlanType,
-      name: PLAN_LIMITS.ENTERPRISE.name,
+      name: "Enterprise",
       price: "Custom",
-      suffix: "tailored quote",
-      desc: PLAN_LIMITS.ENTERPRISE.tagline,
-      features: PLAN_LIMITS.ENTERPRISE.features,
-      buttonLabel: "Contact Enterprise Sales",
-      isPopular: false,
-    },
+      suffix: "tailored",
+      desc: "For high security & custom compliance.",
+      features: [
+        "Everything in Organizations, plus:",
+        "Dedicated CSM & onboarding engineer",
+        "99.9% Uptime Target (Custom SLA on Request)",
+        "SOC 2 & HIPAA-Ready Architecture (Custom BAA Available)",
+        "Dedicated Slack Connect channel"
+      ],
+      buttonLabel: "Select Enterprise",
+      isPopular: false
+    }
   ];
 
   return (
@@ -132,6 +130,7 @@ export function PricingModalProvider({
       <AnimatePresence>
         {isOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -140,6 +139,7 @@ export function PricingModalProvider({
               className="absolute inset-0 bg-background/60 backdrop-blur-md dark:bg-black/75"
             />
 
+            {/* Modal Body */}
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -147,6 +147,7 @@ export function PricingModalProvider({
               transition={{ type: "spring", duration: 0.45 }}
               className="relative w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-3xl border border-zinc-200/90 bg-white p-6 shadow-2xl backdrop-blur-2xl dark:border-zinc-800 dark:bg-zinc-950 md:p-8"
             >
+              {/* Close Button */}
               <button
                 onClick={closePricingModal}
                 aria-label="Close modal"
@@ -155,6 +156,7 @@ export function PricingModalProvider({
                 <X className="h-5 w-5" />
               </button>
 
+              {/* Title & Header */}
               <div className="text-center mb-8">
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 border border-primary/20 px-3 py-1 text-xs font-bold text-primary mb-3">
                   <Sparkles className="h-3 w-3" /> Compare CalMeet Plans
@@ -163,20 +165,21 @@ export function PricingModalProvider({
                   Upgrade your scheduling power
                 </h2>
                 <p className="mt-1.5 text-xs md:text-sm text-muted-foreground max-w-xl mx-auto">
-                  Unlock paid consultations, round-robin team routing, automated workflows, AI pre-meeting briefs, and white-label branding.
+                  Unlock automated reminders, round-robin team scheduling, smart routing forms, and white-label branding.
                 </p>
               </div>
 
+              {/* Grid of Plans */}
               <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {modalPlans.map((plan) => {
                   const isCurrent = currentPlan === plan.id;
                   return (
-                    <div
+                    <div 
                       key={plan.id}
                       className={cn(
                         "flex flex-col rounded-2xl border p-5 transition-all relative overflow-hidden",
-                        plan.isPopular
-                          ? "border-primary shadow-lg bg-primary/[0.02] dark:bg-primary/[0.04] ring-1 ring-primary/30"
+                        plan.isPopular 
+                          ? "border-primary shadow-lg bg-primary/[0.02] dark:bg-primary/[0.04] ring-1 ring-primary/30" 
                           : "border-border bg-card/60",
                         isCurrent && "ring-2 ring-emerald-500/50 border-emerald-500/40"
                       )}
@@ -194,9 +197,9 @@ export function PricingModalProvider({
 
                       <div className="pt-2">
                         <h3 className="text-base font-bold text-foreground">{plan.name}</h3>
-                        <div className="mt-2 flex items-baseline flex-wrap gap-x-1">
+                        <div className="mt-2 flex items-baseline">
                           <span className="text-2xl font-extrabold text-foreground">{plan.price}</span>
-                          <span className="text-[10px] text-muted-foreground">{plan.suffix}</span>
+                          <span className="ml-1 text-[10px] text-muted-foreground">{plan.suffix}</span>
                         </div>
                         <p className="mt-1 text-[11px] text-muted-foreground min-h-[30px]">{plan.desc}</p>
                       </div>
@@ -218,7 +221,7 @@ export function PricingModalProvider({
                         disabled={isPending || isCurrent}
                         onClick={() => handleSelectPlan(plan.id)}
                         className={cn(
-                          "w-full mt-5 h-9 text-xs font-bold rounded-xl cursor-pointer",
+                          "w-full mt-5 h-9 text-xs font-bold rounded-xl",
                           isCurrent && "border-emerald-500/40 text-emerald-600 dark:text-emerald-400 pointer-events-none"
                         )}
                       >
@@ -235,13 +238,10 @@ export function PricingModalProvider({
                 })}
               </div>
 
+              {/* Bottom Support / Info */}
               <div className="mt-6 pt-4 border-t border-border/60 text-center text-[11px] text-muted-foreground flex flex-col sm:flex-row items-center justify-between gap-2">
                 <span>Want to see full feature comparison matrix?</span>
-                <Link
-                  href="/pricing"
-                  target="_blank"
-                  className="text-primary hover:underline font-semibold inline-flex items-center gap-1"
-                >
+                <Link href="/pricing" target="_blank" className="text-primary hover:underline font-semibold inline-flex items-center gap-1">
                   View full pricing table <ArrowRight className="h-3 w-3" />
                 </Link>
               </div>

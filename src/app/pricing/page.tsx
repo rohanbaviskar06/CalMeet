@@ -24,7 +24,6 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
-import { PLAN_LIMITS } from "@/lib/plans";
 
 interface PlanTier {
   id: string;
@@ -44,50 +43,85 @@ interface PlanTier {
 const plans: PlanTier[] = [
   {
     id: "free",
-    name: PLAN_LIMITS.FREE.name,
-    description: PLAN_LIMITS.FREE.tagline,
+    name: "Individuals",
+    description: "For solo professionals, freelancers, and individuals managing their personal schedules.",
     monthlyPrice: "$0",
     annualPrice: "$0",
     priceSuffix: "/ forever",
-    features: PLAN_LIMITS.FREE.features,
+    features: [
+      "Unlimited Event Types & Bookings",
+      "Google Calendar & Conflict Check",
+      "Google Meet & Zoom Video Rooms",
+      "Standard Email Confirmations",
+      "Embeddable Booking Widgets",
+      "Accept Payments (Razorpay)",
+      "Standard CalMeet Watermark"
+    ],
     ctaText: "Get Started Free",
     ctaHref: "/signup",
     popular: false
   },
   {
     id: "teams",
-    name: PLAN_LIMITS.PRO.name,
+    name: "Teams",
     badge: "Most Popular",
-    description: PLAN_LIMITS.PRO.tagline,
-    monthlyPrice: `$${PLAN_LIMITS.PRO.priceMonthlyUSD}`,
-    annualPrice: `$${PLAN_LIMITS.PRO.priceAnnualUSD}`,
+    description: "For startups and fast-moving teams who need shared scheduling, automated reminders, and routing.",
+    monthlyPrice: "$15",
+    annualPrice: "$12",
     priceSuffix: "/ user / month",
-    features: PLAN_LIMITS.PRO.features,
-    ctaText: "Get Started with Teams",
+    features: [
+      "Everything in Individuals, plus:",
+      "Collective & Round-Robin Scheduling",
+      "1 Team with Unlimited Invitations",
+      "Remove CalMeet Watermark (White-label)",
+      "Automated Workflows (Email Reminders, SMS roadmap)",
+      "Smart Routing Forms with Conditional Logic",
+      "Advanced Analytics (Heatmap & Conversion)",
+      "Developer Webhooks & API Keys",
+      "Priority Email Support"
+    ],
+    ctaText: "Start 14-Day Free Trial",
     ctaHref: "/signup?plan=teams",
     popular: true
   },
   {
     id: "organizations",
-    name: PLAN_LIMITS.ORGANIZATION.name,
+    name: "Organizations",
     badge: "For Scaling Companies",
-    description: PLAN_LIMITS.ORGANIZATION.tagline,
-    monthlyPrice: `$${PLAN_LIMITS.ORGANIZATION.priceMonthlyUSD}`,
-    annualPrice: `$${PLAN_LIMITS.ORGANIZATION.priceAnnualUSD}`,
+    description: "For scaling companies requiring centralized management, subdomains, and multiple departments.",
+    monthlyPrice: "$35",
+    annualPrice: "$28",
     priceSuffix: "/ user / month",
-    features: PLAN_LIMITS.ORGANIZATION.features,
+    features: [
+      "Everything in Teams, plus:",
+      "Unlimited Sub-Teams & Departments",
+      "Company Subdomain (e.g. company.calmeet.app)",
+      "SAML SSO & SCIM Directory Sync",
+      "Role-Based Access Control (RBAC)",
+      "CRM Routing & Weighted Distribution",
+      "Audit Logs & Security Compliance",
+      "Priority SLA & Email Support"
+    ],
     ctaText: "Get Started with Org",
     ctaHref: "/signup?plan=organizations",
     popular: false
   },
   {
     id: "enterprise",
-    name: PLAN_LIMITS.ENTERPRISE.name,
-    description: PLAN_LIMITS.ENTERPRISE.tagline,
+    name: "Enterprise",
+    description: "For large organizations with strict security, custom infrastructure, and dedicated compliance requirements.",
     monthlyPrice: "Custom",
     annualPrice: "Custom",
     priceSuffix: "tailored quote",
-    features: PLAN_LIMITS.ENTERPRISE.features,
+    features: [
+      "Everything in Organizations, plus:",
+      "Dedicated Account Manager & CSM",
+      "99.9% Uptime Target (Custom SLA Available)",
+      "Enterprise Security Pack & Custom DPA",
+      "Private Cloud & Dedicated Infrastructure",
+      "Custom Invoicing, PO & Master Service Agreement",
+      "Direct Technical Onboarding Support"
+    ],
     ctaText: "Contact Enterprise Sales",
     ctaHref: "/support?topic=enterprise-sales",
     popular: false,
@@ -112,32 +146,32 @@ const comparisonData: ComparisonCategory[] = [
     name: "Core Scheduling",
     features: [
       { title: "Monthly Bookings", free: "Unlimited", teams: "Unlimited", org: "Unlimited", enterprise: "Unlimited" },
-      { title: "Active Event Types", free: "1 Active", teams: "Unlimited", org: "Unlimited", enterprise: "Unlimited" },
-      { title: "Google Calendar 2-Way Sync", free: true, teams: true, org: true, enterprise: true },
+      { title: "Active Event Types", free: "Unlimited", teams: "Unlimited", org: "Unlimited", enterprise: "Unlimited" },
+      { title: "Calendar Sync (Google/Outlook)", free: true, teams: true, org: true, enterprise: true },
       { title: "Conferencing (Meet, Zoom, Cal Video)", free: true, teams: true, org: true, enterprise: true },
-      { title: "Payment Collection (Razorpay active, Stripe in preview)", free: false, teams: true, org: true, enterprise: true },
+      { title: "Payment Collection (Razorpay active, Stripe in preview)", free: true, teams: true, org: true, enterprise: true },
       { title: "Embed Widgets (Inline, Popup, Button)", free: true, teams: true, org: true, enterprise: true },
-      { title: "Out of Office & Date Overrides", free: true, teams: true, org: true, enterprise: true }
+      { title: "Out of Office & Away Redirect", free: true, teams: true, org: true, enterprise: true }
     ]
   },
   {
     name: "Team Collaboration",
     features: [
-      { title: "Team Scheduling & Seats", free: "Solo (1 seat)", teams: "Up to 15 Seats", org: "Up to 50 Seats", enterprise: "Unlimited Seats" },
+      { title: "Team Scheduling & Seats", free: "Solo (1 seat)", teams: "Unlimited Seats", org: "Unlimited Seats", enterprise: "Unlimited Seats" },
       { title: "Round-Robin Scheduling", free: false, teams: true, org: true, enterprise: true },
       { title: "Collective Group Scheduling", free: false, teams: true, org: true, enterprise: true },
-      { title: "Multi-Department Teams", free: false, teams: "1 Team", org: "Up to 5 Teams", enterprise: "Unlimited Teams" },
+      { title: "Multi-Department Sub-Teams", free: false, teams: "1 Team", org: "Unlimited Sub-Teams", enterprise: "Unlimited Sub-Teams" },
       { title: "Admin & Member Role Hierarchy", free: false, teams: true, org: true, enterprise: true }
     ]
   },
   {
-    name: "Automations, AI & Workflows",
+    name: "Automations & Workflows",
     features: [
-      { title: "AI Pre-Meeting Briefs & Lead Qualification", free: "Standard", teams: "Priority + Lead Scoring", org: "Priority + Custom Prompts", enterprise: "Dedicated" },
       { title: "Automated Email Reminders & Notifications (SMS roadmap)", free: false, teams: true, org: true, enterprise: true },
+      { title: "Post-Meeting Follow-up Triggers", free: false, teams: true, org: true, enterprise: true },
       { title: "Routing Forms with Conditional Logic", free: false, teams: true, org: true, enterprise: true },
-      { title: "Developer Webhooks & Delivery Logs", free: false, teams: true, org: true, enterprise: true },
-      { title: "REST API Keys", free: false, teams: true, org: true, enterprise: true }
+      { title: "Developer Webhooks", free: false, teams: true, org: true, enterprise: true },
+      { title: "API Keys & Custom Scripts", free: false, teams: true, org: true, enterprise: true }
     ]
   },
   {
@@ -145,13 +179,16 @@ const comparisonData: ComparisonCategory[] = [
     features: [
       { title: "Remove CalMeet Watermark", free: false, teams: true, org: true, enterprise: true },
       { title: "Custom Brand Accent Color", free: true, teams: true, org: true, enterprise: true },
-      { title: "Company Subdomain Preferences", free: false, teams: false, org: true, enterprise: true }
+      { title: "Company Subdomain (company.calmeet.app)", free: false, teams: false, org: true, enterprise: true },
+      { title: "Custom CNAME Domain", free: false, teams: false, org: true, enterprise: true },
+      { title: "Custom Email Notification Templates", free: false, teams: true, org: true, enterprise: true }
     ]
   },
   {
     name: "Security, Governance & Support",
     features: [
-      { title: "SAML SSO & SCIM Directory Sync", free: false, teams: false, org: "Custom Onboarding", enterprise: true },
+      { title: "SAML Single Sign-On (SSO)", free: false, teams: false, org: true, enterprise: true },
+      { title: "SCIM User Provisioning", free: false, teams: false, org: true, enterprise: true },
       { title: "Role-Based Access Control (RBAC)", free: false, teams: false, org: true, enterprise: true },
       { title: "Audit Logs & Activity Trail", free: false, teams: false, org: true, enterprise: true },
       { title: "High-Availability Uptime Target", free: false, teams: false, org: "99.9% Target", enterprise: "Custom SLA Available" },

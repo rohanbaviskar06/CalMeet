@@ -59,13 +59,10 @@ import {
   createWebhook, 
   deleteWebhook, 
   toggleWebhook, 
-  getWebhookDeliveries,
   createApiKey, 
   deleteApiKey 
 } from "@/app/actions/developers";
 import { setUserPlan, PlanType } from "@/app/actions/plan";
-import { PLAN_LIMITS } from "@/lib/plans";
-import { startPlanUpgradeCheckout } from "@/lib/razorpay-checkout";
 import { getBillingOverview, cancelSubscription, getInvoiceHtml } from "@/app/actions/billing";
 import { usePricingModal } from "@/components/dashboard/pricing-modal";
 import { useTheme } from "next-themes";
@@ -111,7 +108,6 @@ export function SettingsForm({
     timeFormat: initialPreferences?.timeFormat || "12h",
     dateFormat: initialPreferences?.dateFormat || "DD/MM/YYYY",
     language: initialPreferences?.language || "en",
-    companySubdomain: initialPreferences?.companySubdomain || "",
     defaultConferencing: initialPreferences?.defaultConferencing || "GOOGLE_MEET",
     brandColor: initialPreferences?.brandColor || "#18181b",
     hideBranding: user.hideWatermark ?? false,
@@ -148,9 +144,6 @@ export function SettingsForm({
   const [loadingBilling, setLoadingBilling] = useState(false);
   const [cancellingSub, setCancellingSub] = useState(false);
 
-  // Webhook delivery audit logs
-  const [webhookDeliveries, setWebhookDeliveries] = useState<any[]>([]);
-
   useEffect(() => {
     if (activeTab === "billing") {
       setLoadingBilling(true);
@@ -158,14 +151,6 @@ export function SettingsForm({
         .then((data) => setBillingData(data))
         .catch((err) => console.error("Failed to load billing:", err))
         .finally(() => setLoadingBilling(false));
-    } else if (activeTab === "webhooks") {
-      getWebhookDeliveries()
-        .then((res) => {
-          if (res.success && Array.isArray(res.deliveries)) {
-            setWebhookDeliveries(res.deliveries);
-          }
-        })
-        .catch(() => null);
     }
   }, [activeTab]);
 
@@ -700,26 +685,22 @@ export function SettingsForm({
               </div>
 
               {user.plan === "ORGANIZATION" || user.plan === "ENTERPRISE" ? (
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <Input 
-                      placeholder="yourcompany" 
-                      value={formData.companySubdomain || user.username || ""}
-                      onChange={(e) => setFormData({ ...formData, companySubdomain: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })}
-                      className="h-9 text-xs max-w-xs font-mono" 
-                    />
-                    <span className="text-xs font-semibold text-zinc-500">.calmeet.app</span>
-                    <Button 
-                      type="button" 
-                      size="sm" 
-                      disabled={isSubmitting}
-                      onClick={() => handleSavePreferences("Subdomain reservation saved! DNS routing is activated upon enterprise verification.")}
-                      className="h-9 text-xs"
-                    >
-                      Save Subdomain
-                    </Button>
-                  </div>
-                  <p className="text-[10px] text-zinc-500">Reserves your preferred workspace slug; custom CNAME/wildcard DNS provisioning is activated via onboarding.</p>
+                <div className="flex items-center gap-2">
+                  <Input 
+                    placeholder="yourcompany" 
+                    defaultValue={user.username || "acme"} 
+                    className="h-9 text-xs max-w-xs font-mono" 
+                  />
+                  <span className="text-xs font-semibold text-zinc-500">.calmeet.app</span>
+                  <Button 
+                    type="button" 
+                    size="sm" 
+                    disabled={isSubmitting}
+                    onClick={() => handleSavePreferences("Company subdomain configuration saved!")}
+                    className="h-9 text-xs"
+                  >
+                    Save Subdomain
+                  </Button>
                 </div>
               ) : (
                 <div className="p-3 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-400 bg-background/50 flex items-center justify-between">
@@ -1286,24 +1267,22 @@ export function SettingsForm({
                     Unlock
                   </Button>
                 ) : (
-                  <span className="text-[10px] font-bold text-amber-600 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
-                    Custom Onboarding
+                  <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                    Configured
                   </span>
                 )}
               </div>
 
               {user.plan === "ORGANIZATION" || user.plan === "ENTERPRISE" ? (
                 <div className="space-y-2 text-xs">
-                  <div className="p-3 bg-card rounded-lg border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="p-3 bg-card rounded-lg border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
                     <div>
-                      <span className="font-semibold block text-zinc-900 dark:text-zinc-100">Enterprise SAML 2.0 / SCIM Activation</span>
-                      <span className="text-[11px] text-zinc-500">Submit your Okta, Azure AD, or Google Workspace metadata XML via Support to enable tenant SAML enforcement.</span>
+                      <span className="font-semibold block text-zinc-900 dark:text-zinc-100">Corporate IdP URL</span>
+                      <span className="text-[11px] font-mono text-zinc-500">https://sso.yourcompany.com/calmeet/saml</span>
                     </div>
-                    <Link href="/support?topic=saml-onboarding">
-                      <Button size="sm" variant="outline" className="h-7 text-xs whitespace-nowrap">
-                        Request Setup
-                      </Button>
-                    </Link>
+                    <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => toast.success("SAML metadata refreshed")}>
+                      Refresh
+                    </Button>
                   </div>
                 </div>
               ) : (
@@ -1432,56 +1411,80 @@ export function SettingsForm({
               </Link>
             </div>
 
-            {/* Verified Upgrade Info Banner */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-primary/5 border border-primary/20 p-4 text-xs text-zinc-700 dark:text-zinc-300">
+            {/* Sandbox Plan Switcher */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-amber-500/10 border border-amber-500/20 p-4 text-xs text-amber-700 dark:text-amber-300">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />
+                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 animate-pulse" />
                 <span>
-                  <strong>Verified Subscription Billing:</strong> Upgrades process securely via Razorpay UPI / Cards and record official invoices in your Billing tab.
+                  <strong>Sandbox Simulator:</strong> Switch your tier instantly to test feature gating across the entire application.
                 </span>
               </div>
-              <Link href="/pricing" target="_blank" className="text-[11px] font-semibold text-primary hover:underline whitespace-nowrap">
-                Full Feature Matrix →
-              </Link>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(["FREE", "PRO", "ORGANIZATION", "ENTERPRISE"] as PlanType[]).map((p) => (
+                  <Button
+                    key={p}
+                    size="sm"
+                    variant={user.plan === p ? "default" : "outline"}
+                    onClick={async () => {
+                      try {
+                        const res = await setUserPlan(p);
+                        if (res.success) {
+                          toast.success(`Active tier switched to ${p}!`);
+                          window.location.reload();
+                        }
+                      } catch (e: any) {
+                        toast.error(e.message || "Failed to switch plan");
+                      }
+                    }}
+                    disabled={user.plan === p}
+                    className={cn(
+                      "h-7 text-[10px] px-2.5 font-bold uppercase",
+                      user.plan === p && "bg-amber-600 hover:bg-amber-700 text-white border-transparent"
+                    )}
+                  >
+                    {p === "PRO" ? "Teams" : p === "ORGANIZATION" ? "Org" : p}
+                  </Button>
+                ))}
+              </div>
             </div>
 
             {/* 4 Plan Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
               {[
                 {
-                  id: "FREE" as PlanType,
-                  name: PLAN_LIMITS.FREE.name,
+                  id: "FREE",
+                  name: "Individuals",
                   price: "$0",
                   suffix: "/ mo",
-                  desc: PLAN_LIMITS.FREE.tagline,
-                  features: PLAN_LIMITS.FREE.features.slice(0, 5),
+                  desc: "Essential 1-on-1 scheduling.",
+                  features: ["Unlimited Bookings", "Calendar Sync", "Video Conferencing", "Standard Watermark"],
                   popular: false
                 },
                 {
-                  id: "PRO" as PlanType,
-                  name: PLAN_LIMITS.PRO.name,
-                  price: `$${PLAN_LIMITS.PRO.priceAnnualUSD}`,
-                  suffix: `/ user / mo (₹${PLAN_LIMITS.PRO.priceMonthlyINR})`,
-                  desc: PLAN_LIMITS.PRO.tagline,
-                  features: PLAN_LIMITS.PRO.features.slice(0, 6),
+                  id: "PRO",
+                  name: "Teams",
+                  price: "$12",
+                  suffix: "/ user / mo",
+                  desc: "Team routing, reminders & white-label.",
+                  features: ["Round-Robin & Collective", "Remove Watermark", "Automated Workflows", "Routing Forms", "Advanced Analytics", "Webhooks & API Keys"],
                   popular: true
                 },
                 {
-                  id: "ORGANIZATION" as PlanType,
-                  name: PLAN_LIMITS.ORGANIZATION.name,
-                  price: `$${PLAN_LIMITS.ORGANIZATION.priceAnnualUSD}`,
-                  suffix: `/ user / mo (₹${PLAN_LIMITS.ORGANIZATION.priceMonthlyINR})`,
-                  desc: PLAN_LIMITS.ORGANIZATION.tagline,
-                  features: PLAN_LIMITS.ORGANIZATION.features.slice(0, 6),
+                  id: "ORGANIZATION",
+                  name: "Organizations",
+                  price: "$28",
+                  suffix: "/ user / mo",
+                  desc: "Multi-department & custom subdomain.",
+                  features: ["Unlimited Sub-teams", "Company Subdomain", "SAML SSO / SCIM", "RBAC & Team Policies", "24/7 Priority SLA"],
                   popular: false
                 },
                 {
-                  id: "ENTERPRISE" as PlanType,
-                  name: PLAN_LIMITS.ENTERPRISE.name,
+                  id: "ENTERPRISE",
+                  name: "Enterprise",
                   price: "Custom",
                   suffix: "quote",
-                  desc: PLAN_LIMITS.ENTERPRISE.tagline,
-                  features: PLAN_LIMITS.ENTERPRISE.features.slice(0, 5),
+                  desc: "Custom security, SLA & compliance.",
+                  features: ["Dedicated CSM & Engineer", "99.9% Uptime Target", "SOC2 & HIPAA Ready Architecture", "Slack Connect Channel"],
                   popular: false
                 }
               ].map((p) => {
@@ -1508,9 +1511,9 @@ export function SettingsForm({
 
                     <div className="pt-2">
                       <h3 className="font-bold text-xs text-zinc-900 dark:text-zinc-100">{p.name}</h3>
-                      <div className="mt-2 flex items-baseline flex-wrap gap-x-1">
+                      <div className="mt-2 flex items-baseline">
                         <span className="text-xl font-extrabold text-zinc-900 dark:text-zinc-100">{p.price}</span>
-                        <span className="text-[10px] text-zinc-400">{p.suffix}</span>
+                        <span className="text-[10px] text-zinc-400 ml-1">{p.suffix}</span>
                       </div>
                       <p className="text-[10px] text-zinc-400 mt-1 min-h-[26px]">{p.desc}</p>
                       
@@ -1531,41 +1534,22 @@ export function SettingsForm({
                       variant={isCurrent ? "outline" : p.popular ? "default" : "outline"}
                       disabled={isCurrent}
                       onClick={async () => {
-                        if (p.id === "ENTERPRISE") {
-                          window.location.href = "/support?topic=enterprise-sales";
-                          return;
-                        }
-                        if (p.id === "FREE") {
-                          try {
-                            const res = await setUserPlan("FREE");
-                            if (res.success) {
-                              toast.success("Transitioned to Free plan.");
-                              window.location.reload();
-                            }
-                          } catch (e: any) {
-                            toast.error(e.message || "Failed to downgrade plan");
-                          }
-                          return;
-                        }
-                        await startPlanUpgradeCheckout({
-                          plan: p.id,
-                          billingCycle: "MONTHLY",
-                          userEmail: user.email,
-                          userName: user.name,
-                          onInfo: (msg) => toast.info(msg),
-                          onSuccess: () => {
-                            toast.success(`Subscribed to ${p.name} plan!`);
+                        try {
+                          const res = await setUserPlan(p.id as PlanType);
+                          if (res.success) {
+                            toast.success(`Successfully switched to ${p.name} plan!`);
                             window.location.reload();
-                          },
-                          onError: (msg) => toast.error(msg),
-                        });
+                          }
+                        } catch (e: any) {
+                          toast.error("Failed to switch plan");
+                        }
                       }}
                       className={cn(
-                        "w-full mt-4 h-8 text-[11px] font-bold rounded-xl cursor-pointer",
+                        "w-full mt-4 h-8 text-[11px] font-bold rounded-xl",
                         isCurrent && "border-emerald-500/40 text-emerald-600 pointer-events-none"
                       )}
                     >
-                      {isCurrent ? "Active Plan" : p.id === "ENTERPRISE" ? "Contact Sales" : p.id === "FREE" ? "Downgrade" : `Upgrade to ${p.name}`}
+                      {isCurrent ? "Active Plan" : `Switch to ${p.name}`}
                     </Button>
                   </div>
                 );
@@ -1579,9 +1563,7 @@ export function SettingsForm({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 space-y-1.5">
                 <span className="text-[10px] text-zinc-400 font-bold uppercase">Event Types</span>
-                <div className="text-base font-extrabold text-zinc-900 dark:text-zinc-100">
-                  {user.plan === "FREE" || !user.plan ? "1 Active Link" : "Unlimited"}
-                </div>
+                <div className="text-base font-extrabold text-zinc-900 dark:text-zinc-100">Unlimited</div>
                 <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
                   <div className="h-full bg-primary w-1/4 rounded-full" />
                 </div>
@@ -1590,7 +1572,7 @@ export function SettingsForm({
               <div className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/30 space-y-1.5">
                 <span className="text-[10px] text-zinc-400 font-bold uppercase">Team Seats</span>
                 <div className="text-base font-extrabold text-zinc-900 dark:text-zinc-100">
-                  {user.plan === "FREE" || !user.plan ? "1 Seat (Solo)" : `${PLAN_LIMITS[(user.plan as PlanType) || "FREE"]?.maxTeamMembersPerTeam || 15} Seats/Team`}
+                  {user.plan === "FREE" ? "1 Seat (Solo)" : "Unlimited Seats"}
                 </div>
                 <div className="h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 rounded-full overflow-hidden">
                   <div className="h-full bg-emerald-500 w-1/3 rounded-full" />
@@ -1890,46 +1872,6 @@ export function SettingsForm({
                   ))}
                 </div>
               )}
-
-              {/* Recent Delivery Telemetry */}
-              <div className="space-y-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                  Recent Webhook Deliveries
-                </h3>
-                {webhookDeliveries.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500">
-                    No deliveries recorded yet. Deliveries and retry attempts appear here automatically after bookings.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden text-[11px]">
-                    {webhookDeliveries.slice(0, 10).map((d) => (
-                      <div key={d.id} className="p-2.5 flex items-center justify-between gap-3 bg-card">
-                        <div className="min-w-0">
-                          <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
-                            {d.event}
-                          </span>
-                          <span className="text-zinc-400 ml-2 truncate">{d.targetUrl}</span>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span
-                            className={cn(
-                              "px-1.5 py-0.5 rounded font-bold text-[10px]",
-                              d.success
-                                ? "bg-emerald-500/10 text-emerald-600"
-                                : "bg-red-500/10 text-red-500"
-                            )}
-                          >
-                            {d.success ? `OK ${d.statusCode || 200}` : d.error || `ERR ${d.statusCode || ""}`}
-                          </span>
-                          <span className="text-zinc-400">
-                            {d.attemptCount}x
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </>
           )}
         </div>

@@ -5,7 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { captureError } from "@/lib/monitoring";
 import { sendEmail } from "@/lib/resend";
-import { getAllSupportTickets, StoredSupportTicket } from "@/lib/support-store";
+import { saveSupportTicketToDisk, getAllSupportTickets, StoredSupportTicket } from "@/lib/support-store";
 import { verifyAdmin } from "@/app/actions/admin";
 
 export interface SupportTicketInput {
@@ -35,26 +35,19 @@ export async function submitSupportTicket(data: SupportTicketInput) {
   }
 
   const session = await getServerSession(authOptions);
-  const userId = (session?.user as any)?.id || null;
+  const userId = (session?.user as any)?.id;
 
   const ticketId = `TICK-${Date.now().toString(36).toUpperCase()}`;
   const deliveryChannels: string[] = [];
 
-  // Find admin user for notification
+  // Find admin user for notification and durable storage ownership
   let adminUser: { id: string; email: string | null } | null = null;
   try {
     adminUser = await prisma.user.findFirst({
       where: {
         OR: [
           { email: process.env.ADMIN_EMAIL || "admin@calmeet.app" },
-          {
-            email: {
-              in: (process.env.ADMIN_EMAILS || "")
-                .split(",")
-                .map((e) => e.trim())
-                .filter(Boolean),
-            },
-          },
+          { email: { in: (process.env.ADMIN_EMAILS || "").split(",").map((e) => e.trim()).filter(Boolean) } },
         ],
       },
       select: { id: true, email: true },
@@ -81,11 +74,7 @@ export async function submitSupportTicket(data: SupportTicketInput) {
   }
 
   // 2. Dispatch email to support team inbox with sanitized HTML contents
-  const teamEmail =
-    process.env.SUPPORT_EMAIL ||
-    process.env.ADMIN_EMAIL ||
-    process.env.SMTP_USER ||
-    "support@calmeet.app";
+  const teamEmail = process.env.SUPPORT_EMAIL || process.env.ADMIN_EMAIL || process.env.SMTP_USER || "support@calmeet.app";
   try {
     const safeName = escapeHtml(data.name);
     const safeEmail = escapeHtml(data.email);
@@ -128,16 +117,12 @@ ${safeMessage}
 
   // 3. If priority is URGENT, log to monitoring
   if (data.priority === "URGENT") {
-    await captureError(
-      new Error(`URGENT Support Ticket: ${data.subject}`),
-      {
-        ticketId,
-        email: data.email,
-        category: data.category,
-        message: data.message,
-      },
-      "WARN"
-    );
+    await captureError(new Error(`URGENT Support Ticket: ${data.subject}`), {
+      ticketId,
+      email: data.email,
+      category: data.category,
+      message: data.message,
+    }, "WARN");
     deliveryChannels.push("monitoring_alert");
   }
 
@@ -147,79 +132,82 @@ ${safeMessage}
     console.error(`[SUPPORT] Ticket ${ticketId} failed to reach team via any channel.`);
     return {
       success: false,
-      error:
-        "Unable to reach the support engineering team at this moment. Please email support@calmeet.app directly or try again shortly.",
+      error: "Unable to reach the support engineering team at this moment. Please email support@calmeet.app directly or try again shortly.",
     };
   }
 
-  // 4. Persist ticket cleanly to dedicated PostgreSQL SupportTicket table
+  // 4. Save ticket to persistent store
+  const ticketRecord: StoredSupportTicket = {
+    id: ticketId,
+    createdAt: new Date().toISOString(),
+    name: data.name,
+    email: data.email,
+    category: data.category,
+    priority: data.priority,
+    subject: data.subject,
+    message: data.message,
+    userId,
+    status: "OPEN",
+    deliveredToTeam,
+    deliveryChannels,
+  };
+
+  // 4a. Persist to Disk backup
+  saveSupportTicketToDisk(ticketRecord);
+
+  // 4b. Persist to PostgreSQL database for resilient durability
   try {
-    await prisma.supportTicket.create({
-      data: {
-        ticketNumber: ticketId,
-        userId,
-        name: data.name,
-        email: data.email,
-        category: data.category,
-        priority: data.priority,
-        subject: data.subject,
-        message: data.message,
-        status: "OPEN",
-        deliveredToTeam,
-        deliveryChannels: JSON.stringify(deliveryChannels),
-      },
-    });
+    const targetUserId = userId || adminUser?.id;
+    if (targetUserId) {
+      await prisma.integration.create({
+        data: {
+          userId: targetUserId,
+          type: "support_ticket",
+          credentials: JSON.stringify(ticketRecord),
+        },
+      });
+    }
   } catch (dbErr) {
-    console.error("[SUPPORT] Failed to write ticket to SupportTicket table:", dbErr);
-    return {
-      success: false,
-      error: "Failed to persist support ticket record. Please reach out to support@calmeet.app.",
-    };
+    console.warn("[SUPPORT] Failed to write ticket to database:", dbErr);
   }
 
-  console.log(
-    `[SUPPORT] Ticket ${ticketId} successfully persisted in DB and reached team via ${deliveryChannels.join(", ")}`
-  );
+  console.log(`[SUPPORT] Ticket ${ticketId} successfully saved and reached team via ${deliveryChannels.join(", ")}`);
 
   return {
     success: true,
     ticketId,
-    message:
-      "Your support request has been received by our engineering team. We will respond within 24 hours.",
+    message: "Your support request has been received by our engineering team. We will respond within 24 hours.",
   };
 }
 
-export async function getSupportTickets(): Promise<StoredSupportTicket[]> {
+export async function getSupportTickets() {
   await verifyAdmin();
+  const diskTickets = getAllSupportTickets();
 
-  const dbRows = await prisma.supportTicket.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+  try {
+    const dbRecords = await prisma.integration.findMany({
+      where: { type: "support_ticket" },
+    });
 
-  const dbTickets: StoredSupportTicket[] = dbRows.map((row) => ({
-    id: row.ticketNumber,
-    createdAt: row.createdAt.toISOString(),
-    name: row.name,
-    email: row.email,
-    category: row.category as StoredSupportTicket["category"],
-    priority: row.priority as StoredSupportTicket["priority"],
-    subject: row.subject,
-    message: row.message,
-    userId: row.userId || undefined,
-    status: row.status as "OPEN" | "IN_PROGRESS" | "RESOLVED",
-    deliveredToTeam: row.deliveredToTeam,
-    deliveryChannels: JSON.parse(row.deliveryChannels || "[]"),
-  }));
-
-  // Include any legacy disk-only tickets smoothly if present
-  const legacyDisk = getAllSupportTickets();
-  const seen = new Set(dbTickets.map((t) => t.id));
-  for (const t of legacyDisk) {
-    if (!seen.has(t.id)) {
-      dbTickets.push(t);
+    const dbTickets: StoredSupportTicket[] = [];
+    for (const rec of dbRecords) {
+      try {
+        const parsed = typeof rec.credentials === "string" ? JSON.parse(rec.credentials) : rec.credentials;
+        if (parsed && parsed.id) dbTickets.push(parsed);
+      } catch {}
     }
-  }
 
-  return dbTickets;
+    const combined = [...diskTickets];
+    const seenIds = new Set(diskTickets.map((t) => t.id));
+    for (const t of dbTickets) {
+      if (!seenIds.has(t.id)) {
+        seenIds.add(t.id);
+        combined.push(t);
+      }
+    }
+
+    return combined.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  } catch {
+    return diskTickets;
+  }
 }

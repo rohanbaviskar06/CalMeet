@@ -12,7 +12,7 @@ const sections = [
     icon: <Users className="h-4 w-4" />,
     title: "Acceptance of Terms",
     subsections: [
-      { text: "By accessing or using CalMeet (calmeet.app), you agree to be bound by these Terms of Service and our Privacy Policy. If you do not agree to these terms, please do not use the service. These terms apply to all users, including free, pro, and enterprise plan holders." }
+      { text: "By accessing or using CalMeet (cal-meet.vercel.app), you agree to be bound by these Terms of Service and our Privacy Policy. If you do not agree to these terms, please do not use the service. These terms apply to all users, including free, pro, and enterprise plan holders." }
     ]
   },
   {

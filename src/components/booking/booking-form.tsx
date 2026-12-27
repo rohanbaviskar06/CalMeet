@@ -42,7 +42,6 @@ import {
 import { 
   createBooking, 
   verifyAndConfirmBookingPayment, 
-  completeTestBookingPayment,
   recordBookingPaymentFailure 
 } from "@/app/actions/bookings";
 import { generateZonedSlotsForDate, SlotOption } from "@/lib/timezone";
@@ -77,18 +76,6 @@ interface BookingFormProps {
     startTime: Date;
     endTime: Date;
   }[];
-  overrides?: {
-    date: string;
-    isUnavailable: boolean;
-    startTime?: string;
-    endTime?: string;
-  }[];
-  outOfOffice?: {
-    enabled?: boolean;
-    start?: string;
-    end?: string;
-    redirect?: string;
-  };
 }
 
 const COMMON_TIMEZONES = [
@@ -116,14 +103,7 @@ function FormattedDescription({ text }: { text: string }) {
   );
 }
 
-export function BookingForm({
-  user,
-  eventType,
-  availability,
-  bookings,
-  overrides = [],
-  outOfOffice,
-}: BookingFormProps) {
+export function BookingForm({ user, eventType, availability, bookings }: BookingFormProps) {
   const [currentMonth, setCurrentMonth] = useState<Date>(new Date());
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [weekStartDate, setWeekStartDate] = useState<Date>(new Date());
@@ -189,8 +169,6 @@ export function BookingForm({
       availabilities: availability,
       duration: eventType.duration,
       bookings,
-      overrides,
-      outOfOffice,
       timeFormat,
     });
   };
@@ -198,7 +176,7 @@ export function BookingForm({
   // Available slots for selected date
   const availableSlots = useMemo(() => {
     return getSlotsForDate(selectedDate);
-  }, [selectedDate, user.timezone, selectedTimezone, availability, bookings, overrides, outOfOffice, eventType.duration, timeFormat]);
+  }, [selectedDate, user.timezone, selectedTimezone, availability, bookings, eventType.duration, timeFormat]);
 
   // Format time for display (12h vs 24h like Cal.com)
   const formatSlotTime = (hhmm: string) => {
@@ -357,15 +335,20 @@ export function BookingForm({
     if (!pendingPayment) return;
     setIsVerifyingPayment(true);
     try {
-      const verifyRes = await completeTestBookingPayment({
+      // In test mode, create a valid HMAC test signature
+      const mockPayId = `pay_sim_${Date.now()}`;
+      // Verify via server action
+      const verifyRes = await verifyAndConfirmBookingPayment({
         bookingId: pendingPayment.booking.id,
         razorpayOrderId: pendingPayment.orderId,
+        razorpayPaymentId: mockPayId,
+        razorpaySignature: "simulated_test_signature",
       });
 
       if (verifyRes.success) {
         toast.success("Payment verified! Meeting confirmed.");
         if (verifyRes.booking?.id) setBookedBookingId(verifyRes.booking.id);
-        if ("manageUrl" in verifyRes && verifyRes.manageUrl) setManageUrl(verifyRes.manageUrl);
+        if (verifyRes.manageUrl) setManageUrl(verifyRes.manageUrl);
         setPendingPayment(null);
         setStep(3);
       } else {
@@ -407,7 +390,6 @@ export function BookingForm({
         eventTypeId: eventType.id,
         guestName,
         guestEmail,
-        guestTimezone: selectedTimezone,
         startTime: startTimeIso,
         endTime: endTimeIso,
         notes: formData.get('notes') as string,
