@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { encryptCredentials } from "@/lib/crypto";
 
 export async function connectSlack(webhookUrl: string) {
   const session = await getServerSession(authOptions);
@@ -14,20 +15,19 @@ export async function connectSlack(webhookUrl: string) {
     return { error: "Please enter a valid Slack Incoming Webhook URL." };
   }
 
-  // Delete any existing slack integration first
   await prisma.integration.deleteMany({
     where: {
       userId,
-      type: "slack"
-    }
+      type: "slack",
+    },
   });
 
   await prisma.integration.create({
     data: {
       userId,
       type: "slack",
-      credentials: JSON.stringify({ webhookUrl }),
-    }
+      credentials: encryptCredentials({ webhookUrl }),
+    },
   });
 
   revalidatePath("/dashboard/integrations");
@@ -42,8 +42,8 @@ export async function disconnectSlack() {
   await prisma.integration.deleteMany({
     where: {
       userId,
-      type: "slack"
-    }
+      type: "slack",
+    },
   });
 
   revalidatePath("/dashboard/integrations");
@@ -65,7 +65,7 @@ export async function connectZapier(webhookUrl: string) {
     data: {
       userId,
       type: "zapier",
-      credentials: JSON.stringify({ webhookUrl }),
+      credentials: encryptCredentials({ webhookUrl }),
     },
   });
 
@@ -109,20 +109,19 @@ export async function connectRazorpay(keyId: string, keySecret: string) {
     return { error: "Key ID and Key Secret are required." };
   }
 
-  // Delete any existing razorpay integration
   await prisma.integration.deleteMany({
     where: {
       userId,
-      type: "razorpay"
-    }
+      type: "razorpay",
+    },
   });
 
   await prisma.integration.create({
     data: {
       userId,
       type: "razorpay",
-      credentials: JSON.stringify({ keyId, keySecret }),
-    }
+      credentials: encryptCredentials({ keyId: keyId.trim(), keySecret: keySecret.trim() }),
+    },
   });
 
   revalidatePath("/dashboard/integrations");
@@ -137,11 +136,10 @@ export async function disconnectRazorpay() {
   await prisma.integration.deleteMany({
     where: {
       userId,
-      type: "razorpay"
-    }
+      type: "razorpay",
+    },
   });
 
   revalidatePath("/dashboard/integrations");
   return { success: true };
 }
-

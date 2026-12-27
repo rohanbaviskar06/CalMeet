@@ -110,6 +110,18 @@ export async function dispatchUpcomingReminders(windowHours = 24) {
           console.warn("Could not write reminder dispatch log:", logErr);
         }
 
+        // Execute user-configured BEFORE_EVENT workflows cleanly
+        try {
+          const { executeWorkflowsForEvent } = await import("@/app/actions/workflows");
+          await executeWorkflowsForEvent(eventType.userId, "BEFORE_EVENT", {
+            booking,
+            eventType,
+            host: eventType.user,
+          });
+        } catch (wfErr) {
+          console.warn("Could not execute BEFORE_EVENT workflows:", wfErr);
+        }
+
         sentCount++;
         console.log(`Reminder successfully sent to guest: ${guestEmail}`);
       } catch (err) {

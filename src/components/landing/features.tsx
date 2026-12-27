@@ -16,40 +16,40 @@ import {
 
 const features = [
   {
-    title: "Frictionless Booking Experience",
-    description: "Share single day or multi-day month booking pages with 12h/24h toggle, smart timezone conversion, and clean guest scheduling.",
-    icon: Calendar,
-    tag: "Core Experience"
+    title: "AI Pre-Meeting Briefs & Lead Scoring",
+    description: "Every booking automatically generates an intent classification, lead score, and 3-point call agenda before you join the room.",
+    icon: Sparkles,
+    tag: "AI Intelligence"
   },
   {
-    title: "Routing Forms & Lead Qualification",
-    description: "Ask custom questions before booking and route qualified prospects to the right team member or event type automatically.",
+    title: "Routing Forms & Round-Robin Teams",
+    description: "Qualify inbound prospects with conditional forms and load-balance calls fairly across your available sales or onboarding reps.",
     icon: GitMerge,
     tag: "Conversion"
   },
   {
-    title: "Developer REST API & Webhooks",
-    description: "Programmatic booking creation, event listeners with HMAC-SHA256 signatures, and secure API keys for custom integrations.",
-    icon: Webhook,
-    tag: "Developers"
-  },
-  {
-    title: "Advanced Availability & Buffer Rules",
-    description: "Set cool-down buffers before and after calls, daily booking limits, minimum notice hours, and custom weekly working hours.",
-    icon: Clock,
-    tag: "Control"
-  },
-  {
-    title: "Paid Bookings & Instant Checkout",
-    description: "Charge for consultations upfront in INR with built-in Razorpay checkout and automated payment verification.",
+    title: "Paid Consultations with Zero Platform Cut",
+    description: "Collect upfront consultation fees via Razorpay (UPI, Cards, NetBanking) with HMAC signature verification and automated receipts.",
     icon: CreditCard,
     tag: "Monetization"
   },
   {
+    title: "Built-In Video Rooms & Synced Calendars",
+    description: "Launch restricted participant video rooms in-browser, or auto-provision Google Meet and Zoom links with 2-way conflict detection.",
+    icon: Calendar,
+    tag: "Conferencing"
+  },
+  {
+    title: "Developer REST API & Delivery Logs",
+    description: "Create bookings, fetch live zoned availability, and listen to SSRF-protected HMAC webhooks with automated retry audit logs.",
+    icon: Webhook,
+    tag: "Developers"
+  },
+  {
     title: "Enterprise Privacy & White-Labeling",
-    description: "Remove CalMeet branding, connect custom domains, enforce SSO, and keep your calendar data GDPR & CCPA compliant.",
+    description: "Encrypted integration secrets, remove CalMeet branding, role-based access controls, and GDPR-ready full JSON exports.",
     icon: ShieldCheck,
-    tag: "Enterprise"
+    tag: "Security"
   },
 ];
 

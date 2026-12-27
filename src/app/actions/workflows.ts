@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
+import { getAppUrl } from "@/lib/url";
 
 export async function createWorkflow(data: {
   name: string;
@@ -198,7 +199,7 @@ export async function executeWorkflowsForEvent(
           .replace(/{ATTENDEE_EMAIL}/g, booking.guestEmail || "")
           .replace(/{HOST_NAME}/g, host?.name || "Host")
           .replace(/{TIMEZONE}/g, hostTimezone)
-          .replace(/{MEETING_URL}/g, booking.meetLink || "http://localhost:3000")
+          .replace(/{MEETING_URL}/g, booking.meetLink || getAppUrl())
           .replace(/{LOCATION}/g, booking.meetLink ? "Online / Video Meeting" : "In-Person");
       };
 

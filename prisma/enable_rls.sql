@@ -28,10 +28,13 @@ ALTER TABLE IF EXISTS "Team" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS "TeamMember" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS "TeamInvitation" ENABLE ROW LEVEL SECURITY;
 
--- Marketing & Developers
+-- Marketing, Billing, Support & Developers
 ALTER TABLE IF EXISTS "NewsletterSubscriber" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS "Webhook" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS "WebhookDelivery" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS "ApiKey" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS "SubscriptionPayment" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS "SupportTicket" ENABLE ROW LEVEL SECURITY;
 
 -- ==============================================================================
 -- Note on RLS Enforcement:

@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { cloudinary } from "@/lib/cloudinary";
+import { encryptCredentials } from "@/lib/crypto";
 import bcrypt from "bcryptjs";
 
 export async function updateProfile(data: { name: string; username: string; bio: string }) {
@@ -252,7 +253,7 @@ export async function saveUserPreferences(preferences: Record<string, any>) {
     where: { userId, type: "user_preferences" },
   });
 
-  const credentialsJson = JSON.stringify({
+  const credentialsJson = encryptCredentials({
     ...preferences,
     updatedAt: new Date().toISOString(),
   });

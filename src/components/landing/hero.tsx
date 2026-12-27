@@ -21,18 +21,18 @@ export function Hero() {
           {/* Status Badge */}
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 mb-6 text-xs font-medium rounded-full bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Open Source Scheduling Infrastructure</span>
+            <span>AI-Powered Scheduling & Paid Consultations OS</span>
           </div>
 
           {/* Heading */}
           <h1 className="text-4xl sm:text-6xl lg:text-7xl font-bold tracking-tight mb-6">
-            Scheduling simplified <br />
-            <span className="text-zinc-500 dark:text-zinc-400">for solo pros and modern teams.</span>
+            Schedule, qualify & get paid <br />
+            <span className="text-zinc-500 dark:text-zinc-400">in one unified link.</span>
           </h1>
 
           <p className="max-w-2xl mx-auto text-base sm:text-lg text-zinc-600 dark:text-zinc-400 mb-10 leading-relaxed">
-            CalMeet gives you total control over your calendar. Share personalized booking links, 
-            automate follow-ups, trigger webhooks, and eliminate scheduling friction forever.
+            CalMeet turns every booking link into an automated revenue and qualification workflow — 
+            with instant UPI & Card checkout, AI pre-meeting briefs, round-robin team routing, and built-in HD video rooms.
           </p>
 
           {/* Action CTAs */}

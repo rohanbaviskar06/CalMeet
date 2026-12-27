@@ -64,6 +64,9 @@ model User {
   teamMemberships TeamMember[]
   webhooks        Webhook[]
   apiKeys         ApiKey[]
+  subscriptionPayments SubscriptionPayment[]
+  supportTickets  SupportTicket[]
+  webhookDeliveries WebhookDelivery[]
 }
 
 model Notification {
@@ -91,6 +94,8 @@ model VerificationToken {
 model EventType {
   id                String    @id @default(cuid())
   userId            String
+  teamId            String?
+  schedulingType    String    @default("PERSONAL") // PERSONAL, ROUND_ROBIN, COLLECTIVE
   title             String
   description       String?
   slug              String
@@ -105,22 +110,27 @@ model EventType {
   updatedAt         DateTime  @updatedAt
   bookings          Booking[]
   user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team              Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
 
   @@unique([userId, slug])
   @@index([userId])
+  @@index([teamId])
 }
 
 model Booking {
   id                String    @id @default(cuid())
   eventTypeId       String
   userId            String?
+  teamId            String?
   guestName         String
   guestEmail        String
+  guestTimezone     String?
   startTime         DateTime
   endTime           DateTime
   status            String    @default("PENDING")
   meetLink          String?
   notes             String?
+  aiBrief           String?
   utmSource         String?
   utmMedium         String?
   referer           String?
@@ -135,6 +145,7 @@ model Booking {
 
   @@index([userId])
   @@index([eventTypeId])
+  @@index([teamId])
   @@index([startTime])
 }
 
@@ -200,6 +211,7 @@ model Team {
   owner       User             @relation("TeamOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   members     TeamMember[]
   invitations TeamInvitation[]
+  eventTypes  EventType[]
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 }
@@ -254,5 +266,63 @@ model ApiKey {
 
   @@index([userId])
   @@index([key])
+}
+
+model SubscriptionPayment {
+  id            String   @id @default(cuid())
+  userId        String
+  plan          String
+  billingCycle  String   @default("MONTHLY")
+  amount        Float
+  currency      String   @default("USD")
+  orderId       String   @unique
+  paymentId     String?
+  signature     String?
+  invoiceNumber String   @unique
+  status        String   @default("PENDING") // PENDING, PAID, FAILED, REFUNDED
+  periodStart   DateTime @default(now())
+  periodEnd     DateTime?
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SupportTicket {
+  id               String   @id @default(cuid())
+  ticketNumber     String   @unique
+  userId           String?
+  name             String
+  email            String
+  category         String
+  priority         String
+  subject          String
+  message          String
+  status           String   @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED
+  deliveredToTeam  Boolean  @default(false)
+  deliveryChannels String   @default("[]")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status])
+}
+
+model WebhookDelivery {
+  id           String   @id @default(cuid())
+  webhookId    String?
+  userId       String
+  event        String
+  targetUrl    String
+  statusCode   Int?
+  attemptCount Int      @default(1)
+  success      Boolean  @default(false)
+  error        String?
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([webhookId])
 }
 

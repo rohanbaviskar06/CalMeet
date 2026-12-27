@@ -22,7 +22,7 @@ export async function getBillingOverview() {
   if (!session?.user) throw new Error("Unauthorized");
   const userId = (session.user as any).id;
 
-  const [user, eventTypeCount, teamCount, paidBookings] = await Promise.all([
+  const [user, eventTypeCount, teamCount, subscriptionPayments, paidBookings] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -39,6 +39,11 @@ export async function getBillingOverview() {
     }),
     prisma.team.count({
       where: { ownerId: userId },
+    }),
+    prisma.subscriptionPayment.findMany({
+      where: { userId, status: "PAID" },
+      orderBy: { createdAt: "desc" },
+      take: 25,
     }),
     prisma.booking.findMany({
       where: {
@@ -60,47 +65,47 @@ export async function getBillingOverview() {
   const plan = (user.plan || "FREE") as PlanTier;
   const limits = getPlanLimits(plan);
 
-  // Compute next billing renewal date
-  const now = new Date();
-  const nextRenewal = new Date(now.getFullYear(), now.getMonth() + 1, 1).toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
+  const latestSub = subscriptionPayments[0];
+  const nextRenewal = latestSub?.periodEnd
+    ? new Date(latestSub.periodEnd).toLocaleDateString("en-US", {
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      })
+    : plan === "FREE"
+    ? "No active paid renewal (Free tier)"
+    : "Next billing cycle";
 
-  // Construct real invoices list
+  // Build ledger-backed invoices from persisted SubscriptionPayment & paid Bookings
   const invoices: InvoiceItem[] = [];
 
-  // If user is on a paid plan, include subscription invoices based on user account age
-  if (plan !== "FREE") {
-    const signupMonth = new Date(user.createdAt);
-    const monthsSinceSignup = Math.max(
-      1,
-      (now.getFullYear() - signupMonth.getFullYear()) * 12 + (now.getMonth() - signupMonth.getMonth()) + 1
-    );
-
-    for (let i = 0; i < Math.min(monthsSinceSignup, 6); i++) {
-      const invDate = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const yearMonth = `${invDate.getFullYear()}${(invDate.getMonth() + 1).toString().padStart(2, "0")}`;
-      invoices.push({
-        id: `inv_sub_${user.id.substring(0, 5)}_${yearMonth}`,
-        invoiceNumber: `INV-${yearMonth}-${user.id.substring(0, 4).toUpperCase()}`,
-        date: invDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-        description: `CalMeet ${limits.name} Plan - Monthly Subscription`,
-        amount: limits.priceMonthlyUSD,
-        currency: "USD",
-        status: "PAID",
-      });
-    }
+  for (const sub of subscriptionPayments) {
+    const planLabel = getPlanLimits(sub.plan).name;
+    invoices.push({
+      id: sub.id,
+      invoiceNumber: sub.invoiceNumber,
+      date: sub.createdAt.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+      description: `CalMeet ${planLabel} Plan (${sub.billingCycle === "ANNUAL" ? "Annual" : "Monthly"})`,
+      amount: sub.amount,
+      currency: sub.currency,
+      status: "PAID",
+    });
   }
 
-  // Also include paid booking transactions
   for (const b of paidBookings) {
     if (b.eventType.price) {
       invoices.push({
         id: `inv_book_${b.id}`,
         invoiceNumber: `INV-BK-${b.id.substring(0, 6).toUpperCase()}`,
-        date: b.createdAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        date: b.createdAt.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }),
         description: `Paid Booking: ${b.eventType.title} with ${b.guestName}`,
         amount: b.eventType.price,
         currency: b.eventType.currency || "INR",
@@ -140,7 +145,6 @@ export async function cancelSubscription(reason = "User requested cancellation")
     return { success: false, error: "Your account is already on the Free plan." };
   }
 
-  // Downgrade user plan to FREE and re-enable watermark
   await prisma.user.update({
     where: { id: userId },
     data: {
@@ -149,7 +153,6 @@ export async function cancelSubscription(reason = "User requested cancellation")
     },
   });
 
-  // Log cancellation
   console.log(`[BILLING] User ${user.email} (${userId}) cancelled subscription. Reason: ${reason}`);
 
   revalidatePath("/dashboard/settings");
@@ -160,15 +163,58 @@ export async function cancelSubscription(reason = "User requested cancellation")
   };
 }
 
-export async function getInvoiceHtml(invoiceId: string) {
+export async function getInvoiceHtml(invoiceNumber: string) {
   const session = await getServerSession(authOptions);
   if (!session?.user) throw new Error("Unauthorized");
+  const userId = (session.user as any).id;
+
+  // Look up real invoice in SubscriptionPayment or Booking
+  const subRecord = await prisma.subscriptionPayment.findFirst({
+    where: { userId, invoiceNumber },
+  });
+
+  let description = "CalMeet Scheduling Service";
+  let amountDisplay = "₹0";
+  let dateDisplay = new Date().toLocaleDateString("en-US");
+  let paymentRef = "—";
+  let statusBadge = "PAID";
+
+  if (subRecord) {
+    const planLabel = getPlanLimits(subRecord.plan).name;
+    description = `CalMeet ${planLabel} Plan (${subRecord.billingCycle === "ANNUAL" ? "Annual" : "Monthly"})`;
+    amountDisplay = `${subRecord.currency} ${subRecord.amount.toLocaleString()}`;
+    dateDisplay = subRecord.createdAt.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    paymentRef = subRecord.paymentId || subRecord.orderId;
+    statusBadge = subRecord.status;
+  } else if (invoiceNumber.startsWith("INV-BK-")) {
+    const prefix = invoiceNumber.replace("INV-BK-", "").toLowerCase();
+    const bookings = await prisma.booking.findMany({
+      where: { eventType: { userId }, paymentStatus: "PAID" },
+      include: { eventType: true },
+      take: 30,
+    });
+    const matched = bookings.find((b) => b.id.toLowerCase().startsWith(prefix));
+    if (matched) {
+      description = `Paid Booking: ${matched.eventType.title} (${matched.guestName})`;
+      amountDisplay = `${matched.eventType.currency || "INR"} ${matched.eventType.price || 0}`;
+      dateDisplay = matched.createdAt.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+      paymentRef = matched.razorpayPaymentId || matched.razorpayOrderId || matched.id;
+    }
+  }
 
   return `
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Invoice ${invoiceId}</title>
+        <title>Invoice ${invoiceNumber}</title>
         <style>
           body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #111; max-width: 650px; margin: 0 auto; }
           .header { border-bottom: 2px solid #eee; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; }
@@ -186,29 +232,30 @@ export async function getInvoiceHtml(invoiceId: string) {
             <p style="font-size: 12px; color: #6b7280; margin: 4px 0;">Official Tax Invoice & Receipt</p>
           </div>
           <div>
-            <span class="badge">PAID</span>
+            <span class="badge">${statusBadge}</span>
           </div>
         </div>
-        <p><strong>Invoice ID:</strong> ${invoiceId}</p>
+        <p><strong>Invoice Number:</strong> ${invoiceNumber}</p>
+        <p><strong>Payment Reference:</strong> ${paymentRef}</p>
         <p><strong>Customer:</strong> ${session.user.name || "Customer"} (${session.user.email})</p>
-        <p><strong>Date:</strong> ${new Date().toLocaleDateString()}</p>
+        <p><strong>Date:</strong> ${dateDisplay}</p>
         <div style="margin-top: 30px;">
           <div class="item">
-            <span>CalMeet Platform Subscription / Scheduling Service</span>
-            <span>$12.00</span>
+            <span>${description}</span>
+            <span>${amountDisplay}</span>
           </div>
           <div class="item">
-            <span>Applicable Taxes (0%)</span>
-            <span>$0.00</span>
+            <span>Platform Service Fee</span>
+            <span>0</span>
           </div>
           <div class="total">
             <span>Total Paid</span>
-            <span>$12.00</span>
+            <span>${amountDisplay}</span>
           </div>
         </div>
         <div class="footer">
           Thank you for trusting CalMeet for your scheduling infrastructure.<br/>
-          CalMeet Inc. • support@calmeet.app
+          CalMeet Inc. • https://calmeet.app • support@calmeet.app
         </div>
       </body>
     </html>

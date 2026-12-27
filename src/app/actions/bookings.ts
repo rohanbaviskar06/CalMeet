@@ -11,12 +11,17 @@ import { revalidatePath } from "next/cache";
 import { isSlotWithinHostAvailability, getZonedTimeInfo } from "@/lib/timezone";
 import { isSafeWebhookUrl } from "@/lib/ssrf";
 import { generateBookingGuestToken, verifyBookingAccess } from "@/lib/booking-auth";
+import { decryptCredentials } from "@/lib/crypto";
+import { getAppUrl } from "@/lib/url";
+import { selectRoundRobinHost } from "@/lib/round-robin";
+import { generatePreMeetingBrief } from "@/lib/ai-brief";
 import crypto from "crypto";
 
 const bookingSchema = z.object({
   eventTypeId: z.string(),
   guestName: z.string().min(2),
   guestEmail: z.string().email(),
+  guestTimezone: z.string().optional(),
   startTime: z.string(),
   endTime: z.string(),
   notes: z.string().optional(),
@@ -74,7 +79,7 @@ export async function sendBookingNotifications(bookingId: string) {
       });
 
       if (slackIntegration) {
-        const { webhookUrl } = JSON.parse((slackIntegration.credentials as string) || "{}");
+        const { webhookUrl } = decryptCredentials<{ webhookUrl?: string }>(slackIntegration.credentials);
         if (webhookUrl) {
           const urlCheck = await isSafeWebhookUrl(webhookUrl);
           if (urlCheck.safe) {
@@ -117,7 +122,7 @@ export async function sendBookingNotifications(bookingId: string) {
       });
 
       if (zapierIntegration) {
-        const { webhookUrl } = JSON.parse((zapierIntegration.credentials as string) || "{}");
+        const { webhookUrl } = decryptCredentials<{ webhookUrl?: string }>(zapierIntegration.credentials);
         if (webhookUrl) {
           const urlCheck = await isSafeWebhookUrl(webhookUrl);
           if (urlCheck.safe) {
@@ -253,9 +258,7 @@ export async function checkHostOutOfOfficeAndOverrides(
     });
     if (prefRecord?.credentials) {
       try {
-        const prefs = typeof prefRecord.credentials === "string" 
-          ? JSON.parse(prefRecord.credentials) 
-          : prefRecord.credentials;
+        const prefs = decryptCredentials<any>(prefRecord.credentials);
         if (prefs?.outOfOfficeEnabled && prefs.outOfOfficeStart && prefs.outOfOfficeEnd) {
           const oooStart = new Date(`${prefs.outOfOfficeStart}T00:00:00Z`);
           const oooEnd = new Date(`${prefs.outOfOfficeEnd}T23:59:59.999Z`);
@@ -275,9 +278,7 @@ export async function checkHostOutOfOfficeAndOverrides(
     });
     if (availRecord?.credentials) {
       try {
-        const config = typeof availRecord.credentials === "string"
-          ? JSON.parse(availRecord.credentials)
-          : availRecord.credentials;
+        const config = decryptCredentials<any>(availRecord.credentials);
         const overrides: any[] = config?.overrides || [];
         if (overrides.length > 0) {
           const formatter = new Intl.DateTimeFormat("en-CA", {
@@ -417,13 +418,58 @@ export async function createBooking(formData: z.infer<typeof bookingSchema>) {
 
     const isPaid = eventType.requiresPayment && (eventType.price || 0) > 0;
 
+    // 3b. Resolve host assignment (Personal vs Team Round-Robin vs Collective)
+    let assignedHostId = eventType.userId;
+    if (eventType.teamId && (eventType.schedulingType === "ROUND_ROBIN" || eventType.schedulingType === "COLLECTIVE")) {
+      const teamMembers = await prisma.teamMember.findMany({
+        where: { teamId: eventType.teamId },
+        select: { userId: true },
+      });
+      const memberIds = teamMembers.map((m) => m.userId);
+      if (memberIds.length > 0) {
+        const rr = await selectRoundRobinHost(memberIds, startTime, endTime);
+        if (eventType.schedulingType === "ROUND_ROBIN") {
+          if (!rr.selectedUserId) {
+            return {
+              success: false,
+              error: rr.unavailableReason || "No team members are available during this time slot.",
+            };
+          }
+          assignedHostId = rr.selectedUserId;
+        } else if (eventType.schedulingType === "COLLECTIVE") {
+          const allFree = rr.availableMembers.length > 0 && rr.availableMembers.every((m) => m.isAvailable);
+          if (!allFree) {
+            return {
+              success: false,
+              error: "Not all team members are available for a collective meeting during this slot.",
+            };
+          }
+        }
+      }
+    }
+
+    // 3c. Synthesize AI Pre-Meeting Brief & Lead Score
+    const aiBriefObj = await generatePreMeetingBrief({
+      guestName: validatedData.guestName,
+      guestEmail: validatedData.guestEmail,
+      eventTitle: eventType.title,
+      duration: eventType.duration,
+      notes: validatedData.notes,
+      requiresPayment: isPaid,
+      price: eventType.price,
+      currency: eventType.currency,
+      utmSource: validatedData.utmSource,
+      referer: validatedData.referer,
+    });
+    const aiBriefJson = JSON.stringify(aiBriefObj);
+
     // 4. Create the booking inside a serializable transaction with concurrent double-booking protection
     const booking = await prisma.$transaction(
       async (tx) => {
-        // Check for overlapping confirmed or active bookings across ALL event types for this host
+        // Check for overlapping confirmed or active bookings across ALL event types for assigned host
         const existingOverlap = await tx.booking.findFirst({
           where: {
-            userId: eventType.userId,
+            userId: assignedHostId,
             status: { in: ["CONFIRMED", "PENDING"] },
             startTime: { lt: endTime },
             endTime: { gt: startTime },
@@ -437,14 +483,17 @@ export async function createBooking(formData: z.infer<typeof bookingSchema>) {
         return tx.booking.create({
           data: {
             eventTypeId: validatedData.eventTypeId,
-            userId: eventType.userId,
+            userId: assignedHostId,
+            teamId: eventType.teamId || null,
             guestName: validatedData.guestName,
             guestEmail: validatedData.guestEmail,
+            guestTimezone: validatedData.guestTimezone || null,
             startTime,
             endTime,
             status: isPaid ? "PENDING" : "CONFIRMED",
             meetLink: null,
             notes: validatedData.notes || null,
+            aiBrief: aiBriefJson,
             utmSource: validatedData.utmSource || null,
             utmMedium: validatedData.utmMedium || null,
             referer: validatedData.referer || null,
@@ -464,7 +513,9 @@ export async function createBooking(formData: z.infer<typeof bookingSchema>) {
       });
       if (integration?.credentials) {
         try {
-          const creds = JSON.parse(integration.credentials as string);
+          const creds = decryptCredentials<{ keyId?: string; keySecret?: string }>(
+            integration.credentials
+          );
           if (creds.keyId) hostKeyId = creds.keyId;
           if (creds.keySecret) hostKeySecret = creds.keySecret;
         } catch {}
@@ -512,16 +563,16 @@ export async function createBooking(formData: z.infer<typeof bookingSchema>) {
     let meetLink: string | null = null;
     let gcalEventId: string | null = null;
     if (eventType.videoCallProvider === "ZOOM") {
-      const zoomResult = await createZoomMeeting(eventType.userId, {
+      const zoomResult = await createZoomMeeting(assignedHostId, {
         summary: `${eventType.title} with ${validatedData.guestName}`,
         startTime,
         duration: eventType.duration,
       });
       if (zoomResult) meetLink = zoomResult.joinUrl;
     } else if (eventType.videoCallProvider === "CALMEET") {
-      meetLink = `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/meet/${booking.id}`;
+      meetLink = `${getAppUrl()}/meet/${booking.id}`;
     } else {
-      const googleMeetResult = await createGoogleMeetEvent(eventType.userId, {
+      const googleMeetResult = await createGoogleMeetEvent(assignedHostId, {
         summary: `${eventType.title} with ${validatedData.guestName}`,
         description: validatedData.notes || "Scheduled via CalMeet",
         startTime,
@@ -604,9 +655,13 @@ export async function verifyAndConfirmBookingPayment(data: {
 
     if (integration) {
       try {
-        const creds = JSON.parse((integration.credentials as string) || "{}");
+        const creds = decryptCredentials<{ keySecret?: string }>(integration.credentials);
         if (creds.keySecret) keySecret = creds.keySecret;
       } catch {}
+    }
+
+    if (!keySecret && process.env.NODE_ENV !== "production") {
+      keySecret = "calmeet_local_dev_test_secret_key";
     }
 
     if (!keySecret) {
@@ -634,7 +689,7 @@ export async function verifyAndConfirmBookingPayment(data: {
       });
       if (zoomResult) meetLink = zoomResult.joinUrl;
     } else if (booking.eventType.videoCallProvider === "CALMEET") {
-      meetLink = `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/meet/${booking.id}`;
+      meetLink = `${getAppUrl()}/meet/${booking.id}`;
     } else {
       const googleMeetResult = await createGoogleMeetEvent(booking.eventType.userId, {
         summary: `${booking.eventType.title} with ${booking.guestName}`,
@@ -1116,8 +1171,59 @@ export async function deletePendingBooking(id: string) {
 }
 
 /**
+ * Completes a verified test-key booking payment strictly when running in non-production / test-key mode.
+ */
+export async function completeTestBookingPayment(data: {
+  bookingId: string;
+  razorpayOrderId: string;
+}) {
+  const booking = await prisma.booking.findUnique({
+    where: { id: data.bookingId },
+    include: { eventType: true },
+  });
+  if (!booking) return { success: false, error: "Booking not found" };
+
+  let keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const integration = await prisma.integration.findFirst({
+    where: { userId: booking.eventType.userId, type: "razorpay" },
+  });
+  if (integration) {
+    try {
+      const creds = decryptCredentials<{ keySecret?: string }>(integration.credentials);
+      if (creds.keySecret) keySecret = creds.keySecret;
+    } catch {}
+  }
+
+  if (!keySecret && process.env.NODE_ENV !== "production") {
+    keySecret = "calmeet_local_dev_test_secret_key";
+  }
+
+  if (!keySecret) {
+    return { success: false, error: "Gateway secret unavailable for test confirmation." };
+  }
+
+  const keyId = process.env.RAZORPAY_KEY_ID || "";
+  if (process.env.NODE_ENV === "production" && !keyId.startsWith("rzp_test")) {
+    return { success: false, error: "Test booking payment is disabled in live production." };
+  }
+
+  const paymentId = `pay_test_${crypto.randomBytes(6).toString("hex")}`;
+  const signature = crypto
+    .createHmac("sha256", keySecret)
+    .update(`${data.razorpayOrderId}|${paymentId}`)
+    .digest("hex");
+
+  return verifyAndConfirmBookingPayment({
+    bookingId: data.bookingId,
+    razorpayOrderId: data.razorpayOrderId,
+    razorpayPaymentId: paymentId,
+    razorpaySignature: signature,
+  });
+}
+
+/**
  * Dispatches a payload to all active registered developer webhooks for a user
- * after verifying target URL is safe from SSRF.
+ * after verifying target URL is safe from SSRF, with automatic retry & DB audit logging.
  */
 export async function dispatchCustomWebhooks(
   userId: string,
@@ -1144,42 +1250,85 @@ export async function dispatchCustomWebhooks(
 
     await Promise.allSettled(
       webhooks.map(async (wh: any) => {
-        try {
-          const events: string[] = JSON.parse(wh.events || "[]");
-          if (!events.includes(eventName)) return;
+        const events: string[] = JSON.parse(wh.events || "[]");
+        if (!events.includes(eventName)) return;
 
-          // SSRF prevention: ensure webhook URL does not target localhost or internal subnets
-          const urlCheck = await isSafeWebhookUrl(wh.url);
-          if (!urlCheck.safe) {
-            console.warn(`Blocked custom webhook dispatch to unsafe URL ${wh.url}:`, urlCheck.reason);
-            return;
-          }
-
-          const headers: Record<string, string> = {
-            "Content-Type": "application/json",
-            "User-Agent": "CalMeet-Webhook/1.0",
-          };
-
-          if (wh.secret) {
-            const signature = crypto
-              .createHmac("sha256", wh.secret)
-              .update(payloadString)
-              .digest("hex");
-            headers["X-CalMeet-Signature"] = `sha256=${signature}`;
-          }
-
-          console.log(`Dispatching webhook ${wh.id} (${eventName}) to ${wh.url}...`);
-          const res = await fetch(wh.url, {
-            method: "POST",
-            headers,
-            body: payloadString,
-            signal: AbortSignal.timeout(8000),
-          });
-
-          console.log(`Webhook ${wh.id} responded with status: ${res.status}`);
-        } catch (dispatchErr: any) {
-          console.error(`Error sending webhook to ${wh.url}:`, dispatchErr.message || dispatchErr);
+        // SSRF prevention
+        const urlCheck = await isSafeWebhookUrl(wh.url);
+        if (!urlCheck.safe) {
+          await prisma.webhookDelivery
+            .create({
+              data: {
+                webhookId: wh.id,
+                userId,
+                event: eventName,
+                targetUrl: wh.url,
+                attemptCount: 0,
+                success: false,
+                error: urlCheck.reason || "Blocked by SSRF policy",
+              },
+            })
+            .catch(() => null);
+          return;
         }
+
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+          "User-Agent": "CalMeet-Webhook/1.0",
+        };
+
+        if (wh.secret) {
+          const signature = crypto
+            .createHmac("sha256", wh.secret)
+            .update(payloadString)
+            .digest("hex");
+          headers["X-CalMeet-Signature"] = `sha256=${signature}`;
+        }
+
+        let lastStatus: number | null = null;
+        let lastError: string | null = null;
+        let success = false;
+        let attempts = 0;
+
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          attempts = attempt;
+          try {
+            const res = await fetch(wh.url, {
+              method: "POST",
+              headers,
+              body: payloadString,
+              signal: AbortSignal.timeout(8000),
+            });
+            lastStatus = res.status;
+            if (res.ok) {
+              success = true;
+              lastError = null;
+              break;
+            }
+            lastError = `HTTP ${res.status}`;
+            if (res.status < 500) break; // Do not retry 4xx
+          } catch (dispatchErr: any) {
+            lastError = dispatchErr?.message || "Network timeout";
+          }
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 400));
+          }
+        }
+
+        await prisma.webhookDelivery
+          .create({
+            data: {
+              webhookId: wh.id,
+              userId,
+              event: eventName,
+              targetUrl: wh.url,
+              statusCode: lastStatus,
+              attemptCount: attempts,
+              success,
+              error: lastError,
+            },
+          })
+          .catch(() => null);
       })
     );
   } catch (err: any) {

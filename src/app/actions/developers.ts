@@ -147,6 +147,31 @@ export async function toggleWebhook(id: string, isActive: boolean) {
   }
 }
 
+export async function getWebhookDeliveries() {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    return { error: "Unauthorized", deliveries: [] };
+  }
+  const userId = (session.user as any).id;
+
+  try {
+    const deliveries = await prisma.webhookDelivery.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+    });
+    return {
+      success: true,
+      deliveries: deliveries.map((d) => ({
+        ...d,
+        createdAt: d.createdAt.toISOString(),
+      })),
+    };
+  } catch (err: any) {
+    return { error: err.message || "Failed to load webhook deliveries", deliveries: [] };
+  }
+}
+
 export async function getApiKeys() {
   const session = await getServerSession(authOptions);
   if (!session?.user) {

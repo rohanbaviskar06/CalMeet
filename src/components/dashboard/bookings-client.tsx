@@ -23,8 +23,10 @@ import {
   Mail,
   FileText,
   Trash2,
-  Globe
+  Globe,
+  Sparkles
 } from "lucide-react";
+import { parseAiBrief } from "@/lib/ai-brief";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -366,6 +368,16 @@ export function BookingsClient({ initialBookings, teamMemberships, user }: Booki
                           <RotateCcw className="h-2.5 w-2.5" /> Recurring
                         </span>
                       )}
+
+                      {(() => {
+                        const brief = parseAiBrief(booking.aiBrief);
+                        if (!brief) return null;
+                        return (
+                          <span className="bg-violet-500/10 text-violet-600 dark:text-violet-400 text-[10px] font-bold px-2 py-0.5 rounded-full border border-violet-500/20 flex items-center gap-1">
+                            <Sparkles className="h-2.5 w-2.5" /> {brief.intentTag} • Score {brief.leadScore}
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 flex-wrap">
@@ -481,6 +493,40 @@ export function BookingsClient({ initialBookings, teamMemberships, user }: Booki
             </DialogHeader>
 
             <div className="space-y-4 py-3 text-xs">
+              {/* AI Pre-Meeting Brief */}
+              {(() => {
+                const brief = parseAiBrief(selectedBooking.aiBrief);
+                if (!brief) return null;
+                return (
+                  <div className="p-3.5 rounded-xl border border-violet-500/25 bg-violet-500/5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 font-bold text-violet-600 dark:text-violet-400 text-xs">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        AI Pre-Meeting Brief
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300">
+                        {brief.intentTag} • Lead Score {brief.leadScore}/100 ({brief.urgency})
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                      {brief.summary}
+                    </p>
+                    {brief.suggestedAgenda?.length > 0 && (
+                      <div className="pt-1 border-t border-violet-500/15">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500 block mb-1">
+                          Suggested Agenda
+                        </span>
+                        <ul className="list-disc list-inside space-y-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">
+                          {brief.suggestedAgenda.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Recurring Cadence Series Info */}
               {(selectedBooking.isRecurring || selectedBooking.notes?.includes("[RECURRING") || selectedBooking.eventType?.title?.toLowerCase().includes("recurring")) && (
                 <div className="p-3 rounded-xl border border-blue-500/20 bg-blue-500/5 space-y-1">
